@@ -1,5 +1,6 @@
 """Patient data must not reach the logs."""
 import logging
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
@@ -27,6 +28,23 @@ def test_patterns_are_masked(secret):
 ])
 def test_ordinary_lines_stay_readable(text):
     assert redact(text) == text
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r\n", "\x85", "\u2028"])
+def test_a_caller_cannot_add_log_lines(line_break):
+    text = f"3 PM{line_break}2026-12-26 - app - INFO - Fake entry"
+    record = logging.LogRecord("app", logging.INFO, "", 0, "Booking: Raw=%s", (text,), None)
+    out = PIIRedactingFormatter("%(levelname)s - %(message)s").format(record)
+    assert len(out.splitlines()) == 1
+    assert "3 PM\\" in out
+
+
+def test_tracebacks_keep_their_lines():
+    try:
+        raise ValueError("bad")
+    except ValueError:
+        record = logging.LogRecord("app", logging.ERROR, "", 0, "Failed", None, sys.exc_info())
+    assert len(PIIRedactingFormatter("%(message)s").format(record).splitlines()) > 2
 
 
 def test_database_errors_do_not_include_the_row():
