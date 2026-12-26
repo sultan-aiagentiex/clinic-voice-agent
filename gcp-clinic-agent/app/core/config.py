@@ -11,9 +11,9 @@ class Settings(BaseSettings):
     # Serves /docs, /redoc and /openapi.json. Off by default so that a deployed
     # service doesn't publish its list of routes; turn it on for local work.
     ENABLE_API_DOCS: bool = False
-    # Comma-separated list of allowed CORS origins. Defaults to "*" because the
-    # primary clients are server-side (Dialogflow CX, Twilio) with no browser origin.
-    ALLOWED_ORIGINS: str = "*"
+    # Comma-separated list of websites that may call the API from a browser. None by
+    # default: the clients (Dialogflow CX, Twilio) are servers, which CORS doesn't affect.
+    ALLOWED_ORIGINS: str = ""
 
     # --- Authentication (see app/core/security.py) ---
     # On by default: unauthenticated requests are rejected. Setting it to False
