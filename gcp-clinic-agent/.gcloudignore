@@ -1,0 +1,14 @@
+# Secrets are passed with --env-vars-file and must never enter the image
+.env
+env.yaml
+
+.git
+.gitignore
+tests/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.DS_Store
+README.md

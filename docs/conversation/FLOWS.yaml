@@ -1,0 +1,550 @@
+# Conversation Flow Definitions
+# State machine representation of the clinic voice agent conversation.
+# This is the original design. Transferring a call to a person is not built yet.
+
+version: 1
+generated: 2026-01-28
+
+# Flow metadata
+flow:
+  name: AppointmentBookingFlow
+  description: Main conversation flow for scheduling clinic appointments
+  start_node: greeting
+  languages: [en-US, fr-CA]
+
+# State machine nodes
+nodes:
+
+  # ===========================================================================
+  # STEP 1: GREETING
+  # ===========================================================================
+
+  greeting:
+    type: message
+    speaker: agent
+    content:
+      en: "Thank you for calling Health and Wellness Clinic. This is Kim, your scheduling assistant. How may I help you today?"
+      fr: "Merci d'appeler la Clinique Santé et Bien-être. Ici Kim, votre assistante de planification. Comment puis-je vous aider aujourd'hui?"
+    transitions:
+      - intent: schedule_appointment
+        target: new_or_existing
+      - intent: cancel_appointment
+        target: search_for_appointment
+      - intent: reschedule_appointment
+        target: search_for_appointment
+      - intent: register_patient
+        target: collect_name
+      - intent: check_availability
+        target: collect_visit_reason
+      - default: true
+        target: clarify_intent
+
+  clarify_intent:
+    type: message
+    speaker: agent
+    content:
+      en: "I can help you schedule, cancel, or reschedule an appointment. Which would you like to do?"
+    transitions:
+      - intent: schedule_appointment
+        target: new_or_existing
+      - intent: cancel_appointment
+        target: search_for_appointment
+      - intent: reschedule_appointment
+        target: search_for_appointment
+
+  # ===========================================================================
+  # STEP 2: PATIENT VERIFICATION
+  # ===========================================================================
+
+  new_or_existing:
+    type: message
+    speaker: agent
+    content:
+      en: "Are you a new patient or an existing patient?"
+    transitions:
+      - intent: new_patient
+        target: collect_name
+      - intent: existing_patient
+        target: confirm_phone
+
+  confirm_phone:
+    type: message
+    speaker: agent
+    content:
+      en: "Is your phone number ${format_phone(session.params.user_phone)}?"
+    transitions:
+      - intent: confirm_yes
+        target: search_patient
+      - intent: confirm_no
+        target: collect_phone_existing
+
+  collect_phone_existing:
+    type: collect
+    parameter: phone_number
+    prompt:
+      en: "What is your phone number? Please say it one digit at a time."
+    transitions:
+      - condition: phone_collected
+        target: search_patient
+
+  search_patient:
+    type: tool_call
+    tool: searchPatient
+    parameters:
+      phone_number: "${session.params.phone_number || session.params.user_phone}"
+      first_name: "${session.params.first_name}"  # Both names must match the profile
+      last_name: "${session.params.last_name}"
+    transitions:
+      - condition: result.patient_id != null
+        target: welcome_back
+        actions:
+          - set: session.params.patient_id = result.patient_id
+          - set: session.params.first_name = result.first_name
+          - set: session.params.last_doctor_id = result.last_doctor_id
+          - set: session.params.last_doctor_name = result.last_doctor_name
+          - set: session.params.status = "existing_patient"
+      - condition: result.patient_id == null
+        target: patient_not_found
+
+  welcome_back:
+    type: message
+    speaker: agent
+    content:
+      en: "Welcome back, ${session.params.first_name}."
+    transitions:
+      - condition: auto
+        target: collect_visit_reason
+
+  patient_not_found:
+    type: message
+    speaker: agent
+    content:
+      en: "I couldn't find a profile with that phone number. Let me help you register."
+    transitions:
+      - condition: auto
+        target: collect_name
+
+  # ===========================================================================
+  # STEP 3: NEW PATIENT REGISTRATION
+  # ===========================================================================
+
+  collect_name:
+    type: collect
+    parameters:
+      - first_name
+      - last_name
+    prompt:
+      en: "What is your first and last name?"
+    follow_up:
+      en: "Can you spell that for me?"
+    transitions:
+      - condition: names_collected
+        target: collect_phone_new
+
+  collect_phone_new:
+    type: collect
+    parameter: phone_number
+    prompt:
+      en: "What is your phone number? Please say it one digit at a time, starting with the area code."
+    transitions:
+      - condition: phone_collected
+        target: confirm_registration
+
+  confirm_registration:
+    type: message
+    speaker: agent
+    content:
+      en: "Let me confirm: ${session.params.first_name} ${session.params.last_name}, phone number ${format_phone(session.params.phone_number)}. Is that correct?"
+    transitions:
+      - intent: confirm_yes
+        target: create_patient
+      - intent: confirm_no
+        target: collect_name
+
+  create_patient:
+    type: tool_call
+    tool: createPatient
+    parameters:
+      first_name: "${session.params.first_name}"
+      last_name: "${session.params.last_name}"
+      phone_number: "${session.params.phone_number}"
+    transitions:
+      - condition: result.patient_id != null
+        target: registration_success
+        actions:
+          - set: session.params.patient_id = result.patient_id
+          - set: session.params.status = "new_patient"
+      - condition: result.error
+        target: registration_error
+
+  registration_success:
+    type: message
+    speaker: agent
+    content:
+      en: "I've created your profile, ${session.params.first_name}."
+    transitions:
+      - condition: auto
+        target: collect_visit_reason
+
+  registration_error:
+    type: message
+    speaker: agent
+    content:
+      en: "I'm having trouble creating your profile. Let me transfer you to someone who can help."
+    transitions:
+      - condition: auto
+        target: transfer_to_human
+
+  # ===========================================================================
+  # STEP 4: SCHEDULING
+  # ===========================================================================
+
+  collect_visit_reason:
+    type: collect
+    parameters:
+      - visit_reason
+      - is_emergency
+    prompt:
+      en: "Can you tell me the reason for your visit? Is it an emergency or can it wait a little?"
+    transitions:
+      - condition: reason_collected
+        target: check_doctor_preference
+
+  check_doctor_preference:
+    type: conditional
+    conditions:
+      - condition: session.params.last_doctor_name != null
+        target: offer_last_doctor
+      - default: true
+        target: find_availability
+
+  offer_last_doctor:
+    type: message
+    speaker: agent
+    content:
+      en: "I see your last visit was with ${session.params.last_doctor_name}. Would you like to see them again?"
+    transitions:
+      - intent: confirm_yes
+        target: find_availability
+        actions:
+          - set: session.params.doctor_id = session.params.last_doctor_id
+      - intent: confirm_no
+        target: find_availability
+        actions:
+          - set: session.params.doctor_id = null
+
+  find_availability:
+    type: tool_call
+    tool: findAvailableDates
+    parameters:
+      time_preference: "${session.params.time_preference || 'any'}"
+      doctor_id: "${session.params.doctor_id}"
+    transitions:
+      - condition: result.available_dates.length > 0
+        target: present_dates
+        actions:
+          - set: session.params.available_dates = result.available_dates
+      - condition: result.available_dates.length == 0
+        target: no_availability
+
+  present_dates:
+    type: message
+    speaker: agent
+    content:
+      en: |
+        I have availability on:
+        ${format_date_list(session.params.available_dates)}
+        Which day works best for you?
+    transitions:
+      - intent: select_date
+        target: get_slots_for_selected_date
+
+  get_slots_for_selected_date:
+    type: tool_call
+    tool: getSlotsForDay
+    parameters:
+      date: "${session.params.selected_date}"
+      time_preference: "${session.params.time_preference}"
+      doctor_id: "${session.params.doctor_id}"
+    transitions:
+      - condition: result.daily_slots.length > 0
+        target: present_times
+        actions:
+          - set: session.params.daily_slots = result.daily_slots
+      - condition: result.daily_slots.length == 0
+        target: no_slots_for_day
+
+  present_times:
+    type: message
+    speaker: agent
+    content:
+      en: |
+        On ${format_date(session.params.selected_date)} I have:
+        ${format_slot_list(session.params.daily_slots)}
+        Which time works for you?
+    transitions:
+      - intent: select_time
+        target: book_appointment
+
+  book_appointment:
+    type: tool_call
+    tool: bookAppointment
+    parameters:
+      patient_id: "${session.params.patient_id}"
+      appointment_time: "${session.params.selected_time}"
+      doctor_id: "${get_doctor_from_slot(session.params.selected_slot)}"
+      visit_reason: "${session.params.visit_reason}"
+      is_emergency: "${session.params.is_emergency}"
+    transitions:
+      - condition: result.success
+        target: booking_confirmation
+      - condition: result.error
+        target: booking_error
+
+  booking_confirmation:
+    type: message
+    speaker: agent
+    content:
+      en: "Perfect. I've booked your appointment."
+    transitions:
+      - condition: auto
+        target: completion
+
+  no_availability:
+    type: message
+    speaker: agent
+    content:
+      en: "I'm sorry, I couldn't find any ${session.params.time_preference} availability in the next 2 months. Would you like to try a different time preference, or should I have someone call you back?"
+    transitions:
+      - intent: try_different_time
+        target: collect_time_preference
+      - intent: callback_request
+        target: schedule_callback
+
+  no_slots_for_day:
+    type: message
+    speaker: agent
+    content:
+      en: "It looks like that day is fully booked. Would you like to try a different day?"
+    transitions:
+      - intent: confirm_yes
+        target: present_dates
+      - intent: confirm_no
+        target: anything_else
+
+  booking_error:
+    type: message
+    speaker: agent
+    content:
+      en: "I'm having trouble booking that appointment. Let me try again."
+    transitions:
+      - condition: auto
+        target: find_availability
+
+  # ===========================================================================
+  # STEP 5: MANAGE APPOINTMENTS
+  # ===========================================================================
+
+  search_for_appointment:
+    type: tool_call
+    tool: searchAppointment
+    parameters:
+      phone_number: "${session.params.phone_number || session.params.user_phone}"
+      first_name: "${session.params.first_name}"
+      last_name: "${session.params.last_name}"
+    transitions:
+      - condition: result.appointment_id != null
+        target: confirm_appointment_found
+        actions:
+          - set: session.params.appointment_id = result.appointment_id
+          - set: session.params.appointment_datetime = result.appointment_datetime
+      - condition: result.appointment_id == null
+        target: no_appointment_found
+
+  confirm_appointment_found:
+    type: message
+    speaker: agent
+    content:
+      en: "I found your appointment on ${format_datetime(session.params.appointment_datetime)}. Would you like to cancel this?"
+    transitions:
+      - intent: confirm_yes
+        target: cancel_appointment
+      - intent: confirm_no
+        target: anything_else
+
+  cancel_appointment:
+    type: tool_call
+    tool: cancelAppointment
+    parameters:
+      appointment_id: "${session.params.appointment_id}"
+      phone_number: "${session.params.phone_number || session.params.user_phone}"
+      first_name: "${session.params.first_name}"
+      last_name: "${session.params.last_name}"
+    transitions:
+      - condition: result.success
+        target: cancellation_confirmation
+      - condition: result.error
+        target: cancellation_error
+
+  cancellation_confirmation:
+    type: message
+    speaker: agent
+    content:
+      en: "Your appointment has been cancelled."
+    transitions:
+      - condition: auto
+        target: offer_rebook
+
+  offer_rebook:
+    type: message
+    speaker: agent
+    content:
+      en: "Would you like to schedule a new appointment?"
+    transitions:
+      - intent: confirm_yes
+        target: collect_visit_reason
+      - intent: confirm_no
+        target: anything_else
+
+  no_appointment_found:
+    type: message
+    speaker: agent
+    content:
+      en: "I couldn't find any upcoming appointments for this phone number."
+    transitions:
+      - condition: auto
+        target: anything_else
+
+  cancellation_error:
+    type: message
+    speaker: agent
+    content:
+      en: "I'm having trouble cancelling that appointment. Let me transfer you to someone who can help."
+    transitions:
+      - condition: auto
+        target: transfer_to_human
+
+  # ===========================================================================
+  # STEP 6: COMPLETION
+  # ===========================================================================
+
+  completion:
+    type: message
+    speaker: agent
+    content:
+      en: "You are all set for ${format_datetime(session.params.appointment_time)}."
+    transitions:
+      - condition: auto
+        target: anything_else
+
+  anything_else:
+    type: message
+    speaker: agent
+    content:
+      en: "Is there anything else I can help you with?"
+    transitions:
+      - intent: has_request
+        target: greeting
+      - intent: no_request
+        target: farewell
+
+  farewell:
+    type: message
+    speaker: agent
+    content:
+      en: "Thanks for choosing our clinic. Have a great day!"
+    transitions:
+      - condition: auto
+        target: end
+
+  end:
+    type: end
+
+  # ===========================================================================
+  # ERROR HANDLING
+  # ===========================================================================
+
+  transfer_to_human:
+    type: transfer
+    destination: human_agent
+    message:
+      en: "Let me transfer you to a team member. Please hold."
+
+# Helper functions referenced in templates
+helpers:
+  format_phone:
+    description: "Format phone for digit-by-digit reading"
+    example: "+14165550123 → '4-1-6-5-5-5-0-1-2-3'"
+
+  format_date:
+    description: "Format date for voice"
+    example: "2026-01-30 → 'Thursday, January 30th'"
+
+  format_datetime:
+    description: "Format datetime for voice"
+    example: "2026-01-30T10:00:00 → 'Thursday, January 30th at 10:00 AM'"
+
+  format_date_list:
+    description: "Format list of available dates"
+    example: "[{date, status}] → 'Thursday the 30th, all day\nFriday the 31st, mornings only'"
+
+  format_slot_list:
+    description: "Format list of time slots"
+    example: "[{time, doctor_name}] → '9:00 AM with Dr. Williams\n10:30 AM with Dr. Chen'"
+
+  get_doctor_from_slot:
+    description: "Extract doctor_id from selected slot"
+
+# Intent definitions
+intents:
+  schedule_appointment:
+    examples:
+      - "I'd like to book an appointment"
+      - "Schedule a visit"
+      - "Make an appointment"
+
+  cancel_appointment:
+    examples:
+      - "Cancel my appointment"
+      - "I need to cancel"
+
+  reschedule_appointment:
+    examples:
+      - "Reschedule my appointment"
+      - "Change my appointment time"
+
+  new_patient:
+    examples:
+      - "I'm a new patient"
+      - "First time"
+      - "New"
+
+  existing_patient:
+    examples:
+      - "I'm an existing patient"
+      - "I've been here before"
+      - "Existing"
+
+  confirm_yes:
+    examples:
+      - "Yes"
+      - "Correct"
+      - "That's right"
+
+  confirm_no:
+    examples:
+      - "No"
+      - "That's wrong"
+      - "Incorrect"
+
+  select_date:
+    examples:
+      - "Thursday"
+      - "The 30th"
+      - "January 30th"
+
+  select_time:
+    examples:
+      - "10 AM"
+      - "The first one"
+      - "9:30"

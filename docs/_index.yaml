@@ -1,0 +1,196 @@
+# Documentation Index
+# Machine-readable registry of all documentation files
+# Use this to discover available documentation by category or topic
+
+version: 1
+generated: 2026-01-28
+root_context: ../AGENTS.md
+
+categories:
+  architecture:
+    description: "System design and component relationships"
+    files:
+      - path: architecture/OVERVIEW.md
+        description: "System architecture diagram and component overview"
+        topics: [system-design, components, deployment, gcp, cloud-run]
+      - path: architecture/DATA_FLOW.md
+        description: "Request/response flow through the system"
+        topics: [request-flow, response-format, webhooks, voice-flow]
+
+  api:
+    description: "API endpoint documentation and contracts"
+    files:
+      - path: api/WEBHOOK_API.md
+        description: "Dialogflow CX webhook endpoint and fulfillment tags"
+        topics: [dialogflow-webhook, fulfillment, tags, webhook-response]
+      - path: api/TOOLS_API.md
+        description: "REST API tools endpoints for booking, availability, patients"
+        topics: [rest-api, tools, booking, availability, pydantic-models]
+      - path: api/TWILIO_API.md
+        description: "Twilio voice integration and WebSocket media streaming"
+        topics: [voice, websocket, media-stream, twilio, twiml]
+
+  services:
+    description: "Business logic layer documentation"
+    files:
+      - path: services/APPOINTMENT_SERVICE.md
+        description: "Appointment booking, cancellation, availability, slot generation"
+        topics: [booking, cancellation, availability, slots, doctors]
+      - path: services/PATIENT_SERVICE.md
+        description: "Patient lookup, registration, profile management"
+        topics: [patient-lookup, registration, phone-search]
+
+  data:
+    description: "Database schema and data model documentation"
+    files:
+      - path: data/SCHEMA.yaml
+        description: "Complete database schema in machine-readable YAML format"
+        topics: [database, tables, relationships, columns, constraints]
+      - path: data/SAMPLE_DATA.json
+        description: "Example records for each database table"
+        topics: [sample-data, fixtures, test-data]
+
+  business_rules:
+    description: "Business logic, constraints, and algorithms"
+    files:
+      - path: business_rules/AVAILABILITY.md
+        description: "Slot generation algorithm and availability checking logic"
+        topics: [slots, scheduling, exceptions, conflicts, algorithm]
+      - path: business_rules/TIMEZONE.md
+        description: "Timezone handling rules (America/Toronto, UTC conversion)"
+        topics: [timezone-conversion, dst, utc, america-toronto]
+      - path: business_rules/PHONE_NORMALIZATION.md
+        description: "Phone number normalization to E.164 format"
+        topics: [phone-format, e164, validation, canadian-phones]
+
+  conversation:
+    description: "Dialogflow CX conversation design and flows"
+    files:
+      - path: conversation/PLAYBOOK.md
+        description: "6-step booking conversation playbook and agent persona"
+        topics: [playbook, steps, goals, kim-persona, bilingual]
+      - path: conversation/FLOWS.yaml
+        description: "Conversation flow state machine definition"
+        topics: [conversation-flow, nodes, transitions, intents]
+
+  testing:
+    description: "Test scenarios and fixtures"
+    files:
+      - path: testing/SCENARIOS.yaml
+        description: "Test cases with inputs, expected outputs, and assertions"
+        topics: [test-cases, scenarios, fixtures, assertions]
+
+# Quick search hints for common queries
+# Maps search terms to relevant documentation files
+search_hints:
+  # Appointment-related
+  booking:
+    - services/APPOINTMENT_SERVICE.md
+    - api/TOOLS_API.md
+    - conversation/PLAYBOOK.md
+  appointment:
+    - services/APPOINTMENT_SERVICE.md
+    - data/SCHEMA.yaml
+  availability:
+    - services/APPOINTMENT_SERVICE.md
+    - business_rules/AVAILABILITY.md
+  slots:
+    - services/APPOINTMENT_SERVICE.md
+    - business_rules/AVAILABILITY.md
+  cancel:
+    - services/APPOINTMENT_SERVICE.md
+    - api/TOOLS_API.md
+
+  # Patient-related
+  patient:
+    - services/PATIENT_SERVICE.md
+    - data/SCHEMA.yaml
+  registration:
+    - services/PATIENT_SERVICE.md
+    - conversation/PLAYBOOK.md
+  phone:
+    - business_rules/PHONE_NORMALIZATION.md
+    - services/PATIENT_SERVICE.md
+
+  # Doctor-related
+  doctor:
+    - services/APPOINTMENT_SERVICE.md
+    - data/SCHEMA.yaml
+    - business_rules/AVAILABILITY.md
+
+  # Technical
+  timezone:
+    - business_rules/TIMEZONE.md
+    - services/APPOINTMENT_SERVICE.md
+  webhook:
+    - api/WEBHOOK_API.md
+    - architecture/DATA_FLOW.md
+  twilio:
+    - api/TWILIO_API.md
+    - architecture/DATA_FLOW.md
+  dialogflow:
+    - api/WEBHOOK_API.md
+    - conversation/PLAYBOOK.md
+    - conversation/FLOWS.yaml
+  database:
+    - data/SCHEMA.yaml
+    - data/SAMPLE_DATA.json
+  api:
+    - api/TOOLS_API.md
+    - api/WEBHOOK_API.md
+    - api/TWILIO_API.md
+
+  # Flows and conversation
+  conversation:
+    - conversation/PLAYBOOK.md
+    - conversation/FLOWS.yaml
+  playbook:
+    - conversation/PLAYBOOK.md
+  flow:
+    - conversation/FLOWS.yaml
+    - architecture/DATA_FLOW.md
+
+  # Testing
+  test:
+    - testing/SCENARIOS.yaml
+    - data/SAMPLE_DATA.json
+
+# File type reference
+file_types:
+  markdown: [".md"]
+  yaml: [".yaml", ".yml"]
+  json: [".json"]
+
+# Cross-reference map (which docs reference which)
+cross_references:
+  "services/APPOINTMENT_SERVICE.md":
+    references:
+      - data/SCHEMA.yaml
+      - business_rules/AVAILABILITY.md
+      - business_rules/TIMEZONE.md
+    referenced_by:
+      - api/TOOLS_API.md
+      - api/WEBHOOK_API.md
+      - conversation/PLAYBOOK.md
+
+  "services/PATIENT_SERVICE.md":
+    references:
+      - data/SCHEMA.yaml
+      - business_rules/PHONE_NORMALIZATION.md
+    referenced_by:
+      - api/TOOLS_API.md
+      - api/WEBHOOK_API.md
+      - conversation/PLAYBOOK.md
+
+  "business_rules/AVAILABILITY.md":
+    references:
+      - data/SCHEMA.yaml
+    referenced_by:
+      - services/APPOINTMENT_SERVICE.md
+
+  "conversation/PLAYBOOK.md":
+    references:
+      - services/APPOINTMENT_SERVICE.md
+      - services/PATIENT_SERVICE.md
+    referenced_by:
+      - conversation/FLOWS.yaml

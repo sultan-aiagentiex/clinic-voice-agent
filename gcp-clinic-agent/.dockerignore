@@ -1,0 +1,10 @@
+# Secrets are passed at runtime and must never enter the image
+.env
+env.yaml
+
+.git
+.venv/
+venv/
+__pycache__/
+*.pyc
+tests/

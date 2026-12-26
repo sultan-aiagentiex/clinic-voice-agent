@@ -1,0 +1,541 @@
+# Test Scenarios for Clinic Voice Agent
+# Use these scenarios for testing and validation
+
+version: 1
+generated: 2026-01-28
+
+# ==============================================================================
+# BOOKING SCENARIOS
+# ==============================================================================
+
+scenarios:
+
+  # ----------------------------------------------------------------------------
+  # Existing Patient Books Appointment
+  # ----------------------------------------------------------------------------
+  - id: existing_patient_books_appointment
+    name: "Existing Patient Books Regular Appointment"
+    description: "Complete flow for an existing patient booking a regular checkup"
+    category: booking
+
+    preconditions:
+      patient:
+        exists: true
+        phone: "+14165550123"
+        first_name: "John"
+        last_name: "Smith"
+        patient_id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+      doctor:
+        id: "d4e5f6a7-b8c9-0123-def0-234567890123"
+        name: "Dr. Williams"
+        available_on: "2026-01-30"
+        slots: ["09:00", "09:30", "10:00", "10:30", "11:00"]
+
+    conversation:
+      - turn: 1
+        speaker: agent
+        says: "Thank you for calling Health and Wellness Clinic. This is Kim, your scheduling assistant. How may I help you today?"
+
+      - turn: 2
+        speaker: user
+        says: "I'd like to book an appointment"
+
+      - turn: 3
+        speaker: agent
+        says: "Are you a new patient or an existing patient?"
+
+      - turn: 4
+        speaker: user
+        says: "Existing"
+
+      - turn: 5
+        speaker: agent
+        says: "Is your phone number 4-1-6-5-5-5-0-1-2-3? And can you spell your first and last name?"
+
+      - turn: 6
+        speaker: user
+        says: "Yes. J-O-H-N, S-M-I-T-H"
+
+      - turn: 7
+        tool_call:
+          name: searchPatient
+          input:
+            phone_number: "+14165550123"
+            first_name: "John"
+            last_name: "Smith"
+          expected_output:
+            patient_id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+            first_name: "John"
+            last_doctor_id: "d4e5f6a7-b8c9-0123-def0-234567890123"
+            last_doctor_name: "Dr. Williams"
+            status: "existing_patient"
+
+      - turn: 8
+        speaker: agent
+        says: "Welcome back, John. Can you tell me the reason for your visit? Is it an emergency or can it wait a little?"
+
+      - turn: 9
+        speaker: user
+        says: "Just a regular checkup, not an emergency"
+
+      - turn: 10
+        speaker: agent
+        says: "I see your last visit was with Dr. Williams. Would you like to see them again?"
+
+      - turn: 11
+        speaker: user
+        says: "Yes please"
+
+      - turn: 12
+        tool_call:
+          name: findAvailableDates
+          input:
+            doctor_id: "d4e5f6a7-b8c9-0123-def0-234567890123"
+            time_preference: "any"
+          expected_output:
+            available_dates:
+              - date: "2026-01-30"
+                weekday: "Thursday"
+                status: "All Day"
+
+      - turn: 13
+        speaker: agent
+        says: "I have availability on Thursday January 30th. Would that work for you?"
+
+      - turn: 14
+        speaker: user
+        says: "Yes, Thursday is fine"
+
+      - turn: 15
+        tool_call:
+          name: getSlotsForDay
+          input:
+            date: "2026-01-30"
+            doctor_id: "d4e5f6a7-b8c9-0123-def0-234567890123"
+          expected_output:
+            daily_slots:
+              - time: "09:00 AM"
+                doctor_name: "Dr. Williams"
+                doctor_id: "d4e5f6a7-b8c9-0123-def0-234567890123"
+              - time: "09:30 AM"
+                doctor_name: "Dr. Williams"
+                doctor_id: "d4e5f6a7-b8c9-0123-def0-234567890123"
+
+      - turn: 16
+        speaker: agent
+        says: "On Thursday I have 9:00 AM and 9:30 AM available. Which time works for you?"
+
+      - turn: 17
+        speaker: user
+        says: "9:30 AM please"
+
+      - turn: 18
+        tool_call:
+          name: bookAppointment
+          input:
+            patient_id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+            appointment_time: "2026-01-30T09:30:00"
+            doctor_id: "d4e5f6a7-b8c9-0123-def0-234567890123"
+            visit_reason: "regular checkup"
+            is_emergency: false
+          expected_output:
+            message: "Appointment booked successfully"
+
+      - turn: 19
+        speaker: agent
+        says: "Perfect. You are all set for Thursday, January 30th at 9:30 AM with Dr. Williams. Is there anything else I can help you with?"
+
+      - turn: 20
+        speaker: user
+        says: "No, that's all"
+
+      - turn: 21
+        speaker: agent
+        says: "Thanks for choosing our clinic. Have a great day!"
+
+    assertions:
+      - type: database
+        table: appointments
+        condition:
+          patient_id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+          doctor_id: "d4e5f6a7-b8c9-0123-def0-234567890123"
+          status: "scheduled"
+          appointment_type: "regular"
+      - type: session_param
+        param: appointment_id
+        not_null: true
+
+  # ----------------------------------------------------------------------------
+  # New Patient Registration and Booking
+  # ----------------------------------------------------------------------------
+  - id: new_patient_registration_and_booking
+    name: "New Patient Registers and Books"
+    description: "New patient goes through registration before booking"
+    category: registration
+
+    preconditions:
+      patient:
+        exists: false
+        phone: "+14165559999"
+
+    conversation:
+      - turn: 1
+        speaker: agent
+        says: "...How may I help you today?"
+
+      - turn: 2
+        speaker: user
+        says: "I want to book an appointment"
+
+      - turn: 3
+        speaker: agent
+        says: "Are you a new patient or an existing patient?"
+
+      - turn: 4
+        speaker: user
+        says: "I'm new"
+
+      - turn: 5
+        speaker: agent
+        says: "I'll set up your profile. What is your first and last name?"
+
+      - turn: 6
+        speaker: user
+        says: "Jane Doe, that's J-A-N-E D-O-E"
+
+      - turn: 7
+        speaker: agent
+        says: "And what is your phone number?"
+
+      - turn: 8
+        speaker: user
+        says: "4-1-6-5-5-5-9-9-9-9"
+
+      - turn: 9
+        speaker: agent
+        says: "Let me confirm: Jane Doe, phone number 4-1-6-5-5-5-9-9-9-9. Is that correct?"
+
+      - turn: 10
+        speaker: user
+        says: "Yes"
+
+      - turn: 11
+        tool_call:
+          name: createPatient
+          input:
+            first_name: "Jane"
+            last_name: "Doe"
+            phone_number: "+14165559999"
+          expected_output:
+            patient_id: "new-uuid"
+            status: "new_patient"
+
+      - turn: 12
+        speaker: agent
+        says: "I've created your profile, Jane. Can you tell me the reason for your visit?"
+
+    assertions:
+      - type: database
+        table: patients
+        condition:
+          phone: "+14165559999"
+          first_name: "Jane"
+          last_name: "Doe"
+
+  # ----------------------------------------------------------------------------
+  # Cancel Appointment
+  # ----------------------------------------------------------------------------
+  - id: cancel_appointment
+    name: "Patient Cancels Appointment"
+    description: "Existing patient cancels their upcoming appointment"
+    category: cancellation
+
+    preconditions:
+      appointment:
+        id: "11111111-1111-1111-1111-111111111111"
+        patient_id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+        datetime: "2026-01-30T15:00:00Z"
+        status: "scheduled"
+
+    conversation:
+      - turn: 1
+        speaker: user
+        says: "I need to cancel my appointment"
+
+      - turn: 2
+        tool_call:
+          name: searchAppointment
+          input:
+            phone_number: "+14165550123"
+            first_name: "John"
+            last_name: "Smith"
+          expected_output:
+            appointment_id: "11111111-1111-1111-1111-111111111111"
+            appointment_datetime: "2026-01-30T15:00:00Z"
+
+      - turn: 3
+        speaker: agent
+        says: "I found your appointment on Thursday, January 30th at 10:00 AM. Would you like to cancel this?"
+
+      - turn: 4
+        speaker: user
+        says: "Yes"
+
+      - turn: 5
+        tool_call:
+          name: cancelAppointment
+          input:
+            appointment_id: "11111111-1111-1111-1111-111111111111"
+            phone_number: "+14165550123"
+            first_name: "John"
+            last_name: "Smith"
+          expected_output:
+            message: "Appointment cancelled"
+
+      - turn: 6
+        speaker: agent
+        says: "Your appointment has been cancelled. Would you like to schedule a new appointment?"
+
+    assertions:
+      - type: database
+        table: appointments
+        condition:
+          id: "11111111-1111-1111-1111-111111111111"
+          status: "cancelled"
+
+# ==============================================================================
+# UNIT TEST SCENARIOS
+# ==============================================================================
+
+unit_tests:
+
+  # ----------------------------------------------------------------------------
+  # Phone Normalization Tests
+  # ----------------------------------------------------------------------------
+  phone_normalization:
+    function: normalize_phone_canada
+    test_cases:
+      - input: "4165550123"
+        expected: "+14165550123"
+        description: "10-digit number"
+
+      - input: "(416) 555-0123"
+        expected: "+14165550123"
+        description: "Formatted with parentheses"
+
+      - input: "416-555-0123"
+        expected: "+14165550123"
+        description: "Formatted with dashes"
+
+      - input: "416.555.0123"
+        expected: "+14165550123"
+        description: "Formatted with dots"
+
+      - input: "1-416-555-0123"
+        expected: "+14165550123"
+        description: "11-digit with country code"
+
+      - input: "+14165550123"
+        expected: "+14165550123"
+        description: "Already E.164"
+
+      - input: {"original": "416-555-0123", "formatted": "+1 416-555-0123"}
+        expected: "+14165550123"
+        description: "Dialogflow object format"
+
+      - input: "555-0123"
+        expected: "ValueError"
+        description: "Too short (7 digits)"
+
+      - input: "123456789012345"
+        expected: "ValueError"
+        description: "Too long"
+
+  # ----------------------------------------------------------------------------
+  # Day of Week Conversion Tests
+  # ----------------------------------------------------------------------------
+  day_of_week_conversion:
+    function: "(weekday + 1) % 7"
+    description: "Convert Python weekday to DB day_of_week"
+    test_cases:
+      - input: 0
+        expected: 1
+        day_name: "Monday"
+
+      - input: 1
+        expected: 2
+        day_name: "Tuesday"
+
+      - input: 2
+        expected: 3
+        day_name: "Wednesday"
+
+      - input: 3
+        expected: 4
+        day_name: "Thursday"
+
+      - input: 4
+        expected: 5
+        day_name: "Friday"
+
+      - input: 5
+        expected: 6
+        day_name: "Saturday"
+
+      - input: 6
+        expected: 0
+        day_name: "Sunday"
+
+  # ----------------------------------------------------------------------------
+  # Timezone Conversion Tests
+  # ----------------------------------------------------------------------------
+  timezone_conversion:
+    description: "User input (Toronto) to UTC storage"
+    timezone: "America/Toronto"
+    test_cases:
+      - input:
+          datetime: "2026-01-30T10:00:00"
+          description: "Winter (EST)"
+        expected:
+          utc: "2026-01-30T15:00:00Z"
+          offset: "-05:00"
+
+      - input:
+          datetime: "2026-06-15T10:00:00"
+          description: "Summer (EDT)"
+        expected:
+          utc: "2026-06-15T14:00:00Z"
+          offset: "-04:00"
+
+      - input:
+          datetime: "2026-03-08T02:30:00"
+          description: "DST transition (spring forward)"
+        expected:
+          note: "2:30 AM doesn't exist, handled by pytz"
+
+      - input:
+          datetime: "2026-11-01T01:30:00"
+          description: "DST transition (fall back)"
+        expected:
+          note: "1:30 AM is ambiguous, handled by pytz"
+
+  # ----------------------------------------------------------------------------
+  # Slot Conflict Detection Tests
+  # ----------------------------------------------------------------------------
+  slot_conflict_detection:
+    description: "Test if slot overlaps with existing appointment"
+    existing_appointment:
+      start: "10:00:00"
+      end: "10:30:00"
+      duration_minutes: 30
+    test_cases:
+      - slot_start: "09:00:00"
+        slot_end: "09:30:00"
+        expected: false
+        description: "Slot ends before appointment"
+
+      - slot_start: "09:30:00"
+        slot_end: "10:00:00"
+        expected: false
+        description: "Slot ends exactly when appointment starts"
+
+      - slot_start: "10:00:00"
+        slot_end: "10:30:00"
+        expected: true
+        description: "Exact overlap"
+
+      - slot_start: "10:15:00"
+        slot_end: "10:45:00"
+        expected: true
+        description: "Partial overlap (starts during)"
+
+      - slot_start: "09:45:00"
+        slot_end: "10:15:00"
+        expected: true
+        description: "Partial overlap (ends during)"
+
+      - slot_start: "10:30:00"
+        slot_end: "11:00:00"
+        expected: false
+        description: "Slot starts exactly when appointment ends"
+
+      - slot_start: "11:00:00"
+        slot_end: "11:30:00"
+        expected: false
+        description: "Slot starts after appointment"
+
+# ==============================================================================
+# EDGE CASE SCENARIOS
+# ==============================================================================
+
+edge_cases:
+
+  - id: no_availability_in_range
+    name: "No Availability in Requested Range"
+    description: "System extends search when no slots in initial range"
+    expected_behavior: |
+      - findAvailableDates returns empty for 7-day window
+      - System automatically extends to 14 days, then 21, up to 56 (8 weeks)
+      - Returns first available dates found
+      - Message mentions extended search if needed
+
+  - id: all_doctors_on_exception
+    name: "All Doctors Unavailable"
+    description: "All doctors have exceptions for a requested date"
+    expected_behavior: |
+      - No slots returned for that date
+      - User offered alternative dates
+
+  - id: patient_duplicate_phone
+    name: "Registration with Existing Phone"
+    description: "New patient tries to register with existing phone number"
+    expected_behavior: |
+      - createPatient checks for existing patient
+      - Returns existing patient info instead of creating duplicate
+      - Status set to "existing_patient"
+
+  - id: appointment_in_past
+    name: "Book Appointment in Past"
+    description: "User tries to book for a time that has passed"
+    expected_behavior: |
+      - Slot generation filters out past times
+      - Only future slots returned to user
+
+  - id: same_day_booking
+    name: "Same Day Booking"
+    description: "User wants to book for later today"
+    expected_behavior: |
+      - Only slots after current time shown
+      - Example: At 10:30 AM, 11:00 AM slot available but 10:00 AM not
+
+# ==============================================================================
+# INTEGRATION TEST CHECKLIST
+# ==============================================================================
+
+integration_tests:
+  - name: "Complete Booking Flow"
+    steps:
+      - "Call /api/tools/search-patient with valid phone and full name"
+      - "Verify patient_id returned"
+      - "Call /api/tools/find-available-dates"
+      - "Verify dates array not empty"
+      - "Call /api/tools/get-slots-for-day with first date"
+      - "Verify slots array not empty"
+      - "Call /api/tools/book-appointment with first slot"
+      - "Verify appointment created in database"
+      - "Verify appointment status is 'scheduled'"
+
+  - name: "Cancel and Rebook"
+    steps:
+      - "Search for existing appointment"
+      - "Cancel the appointment"
+      - "Verify status changed to 'cancelled'"
+      - "Book new appointment"
+      - "Verify new appointment created"
+
+  - name: "Webhook Tag Routing"
+    steps:
+      - "Send webhook with tag 'search_client'"
+      - "Verify patient_service.search_client called"
+      - "Send webhook with tag 'book_appointment'"
+      - "Verify appointment_service.book_appointment called"

@@ -1,0 +1,561 @@
+# Database Schema Definition
+# Provider: Supabase (PostgreSQL)
+# Region: ca-central-1 (Montreal)
+
+database:
+  provider: supabase
+  type: postgresql
+  region: ca-central-1
+  project_url_env: SUPABASE_URL
+  key_env: SUPABASE_KEY
+
+# ==============================================================================
+# TABLES
+# ==============================================================================
+
+tables:
+
+  # ----------------------------------------------------------------------------
+  # PATIENTS
+  # ----------------------------------------------------------------------------
+  patients:
+    description: "Patient profiles and contact information"
+    primary_key: id
+    columns:
+      - name: id
+        type: uuid
+        nullable: false
+        generated: true
+        description: "Unique patient identifier"
+
+      - name: first_name
+        type: text
+        nullable: false
+        description: "Patient's first name"
+        validation: "Non-empty string"
+
+      - name: last_name
+        type: text
+        nullable: false
+        description: "Patient's last name"
+        validation: "Non-empty string"
+
+      - name: phone
+        type: text
+        nullable: false
+        description: "Phone number in E.164 format"
+        format: "+1XXXXXXXXXX"
+        unique: true
+        notes: "Normalized before storage. See PHONE_NORMALIZATION.md"
+
+      - name: email
+        type: text
+        nullable: true
+        description: "Optional email address"
+
+      - name: created_at
+        type: timestamp with time zone
+        nullable: false
+        default: now()
+        description: "Record creation timestamp"
+
+      - name: updated_at
+        type: timestamp with time zone
+        nullable: true
+        description: "Last update timestamp"
+
+    indexes:
+      - name: patients_phone_idx
+        columns: [phone]
+        unique: true
+
+    relationships:
+      - type: one_to_many
+        target: appointments
+        foreign_key: patient_id
+        on_delete: restrict
+
+  # ----------------------------------------------------------------------------
+  # DOCTORS
+  # ----------------------------------------------------------------------------
+  doctors:
+    description: "Doctor profiles and status"
+    primary_key: id
+    columns:
+      - name: id
+        type: uuid
+        nullable: false
+        generated: true
+        description: "Unique doctor identifier"
+
+      - name: first_name
+        type: text
+        nullable: false
+        description: "Doctor's first name"
+
+      - name: last_name
+        type: text
+        nullable: false
+        description: "Doctor's last name"
+
+      - name: specialization
+        type: text
+        nullable: true
+        description: "Medical specialization"
+
+      - name: email
+        type: text
+        nullable: true
+
+      - name: phone
+        type: text
+        nullable: true
+
+      - name: status
+        type: text
+        nullable: false
+        default: "active"
+        enum: [active, inactive, on_leave]
+        description: "Doctor's availability status. Only 'active' doctors are scheduled."
+
+      - name: created_at
+        type: timestamp with time zone
+        default: now()
+
+      - name: updated_at
+        type: timestamp with time zone
+        nullable: true
+
+    relationships:
+      - type: one_to_many
+        target: appointments
+        foreign_key: doctor_id
+      - type: one_to_many
+        target: doctor_availability
+        foreign_key: doctor_id
+      - type: one_to_many
+        target: doctor_exceptions
+        foreign_key: doctor_id
+
+  # ----------------------------------------------------------------------------
+  # APPOINTMENTS
+  # ----------------------------------------------------------------------------
+  appointments:
+    description: "Scheduled appointments between patients and doctors"
+    primary_key: id
+    columns:
+      - name: id
+        type: uuid
+        nullable: false
+        generated: true
+        description: "Unique appointment identifier"
+
+      - name: patient_id
+        type: uuid
+        nullable: false
+        references: patients.id
+        description: "Patient who booked the appointment"
+
+      - name: doctor_id
+        type: uuid
+        nullable: false
+        references: doctors.id
+        description: "Doctor assigned to the appointment"
+
+      - name: appointment_datetime
+        type: timestamp with time zone
+        nullable: false
+        description: "Appointment date and time. STORED IN UTC. Display in America/Toronto."
+        notes: |
+          - Always stored in UTC
+          - Convert to America/Toronto for user display
+          - Use CLINIC_TIMEZONE.localize() for incoming times
+          - See TIMEZONE.md for conversion details
+
+      - name: duration_minutes
+        type: integer
+        nullable: false
+        default: 30
+        description: "Appointment duration in minutes. Fixed at 30."
+
+      - name: status
+        type: text
+        nullable: false
+        default: "scheduled"
+        enum: [scheduled, completed, cancelled, no_show]
+        description: "Current appointment status"
+
+      - name: appointment_type
+        type: text
+        nullable: false
+        default: "regular"
+        enum: [regular, follow_up, emergency]
+        description: |
+          Appointment classification:
+          - emergency: is_emergency=true
+          - follow_up: "follow" appears in visit_reason
+          - regular: default
+
+      - name: notes
+        type: text
+        nullable: true
+        description: "Visit reason captured from conversation"
+
+      - name: created_at
+        type: timestamp with time zone
+        default: now()
+
+      - name: updated_at
+        type: timestamp with time zone
+        nullable: true
+
+    indexes:
+      - name: appointments_patient_idx
+        columns: [patient_id]
+      - name: appointments_doctor_idx
+        columns: [doctor_id]
+      - name: appointments_datetime_idx
+        columns: [appointment_datetime]
+      - name: appointments_status_idx
+        columns: [status]
+
+  # ----------------------------------------------------------------------------
+  # DOCTOR AVAILABILITY
+  # ----------------------------------------------------------------------------
+  doctor_availability:
+    description: "Weekly recurring availability schedule for doctors"
+    primary_key: id
+    columns:
+      - name: id
+        type: uuid
+        nullable: false
+        generated: true
+
+      - name: doctor_id
+        type: uuid
+        nullable: false
+        references: doctors.id
+        description: "Doctor this schedule belongs to"
+
+      - name: day_of_week
+        type: integer
+        nullable: false
+        description: |
+          Day of week (0-6).
+          IMPORTANT: 0=Sunday, 1=Monday, ..., 6=Saturday
+          Conversion from Python: (python_weekday + 1) % 7
+          Python uses: Monday=0, Sunday=6
+        validation: "0-6"
+
+      - name: start_time
+        type: time
+        nullable: false
+        format: "HH:MM:SS"
+        description: "Schedule start time (clinic timezone)"
+
+      - name: end_time
+        type: time
+        nullable: false
+        format: "HH:MM:SS"
+        description: "Schedule end time (clinic timezone)"
+
+      - name: effective_from
+        type: date
+        nullable: true
+        description: "Optional start date for this schedule"
+
+      - name: effective_until
+        type: date
+        nullable: true
+        description: "Optional end date for this schedule"
+
+      - name: slot_duration_minutes
+        type: integer
+        default: 30
+        description: "Slot duration (currently fixed at 30)"
+
+      - name: is_active
+        type: boolean
+        nullable: false
+        default: true
+        description: "Whether this schedule is active"
+
+    indexes:
+      - name: availability_doctor_day_idx
+        columns: [doctor_id, day_of_week]
+
+  # ----------------------------------------------------------------------------
+  # DOCTOR EXCEPTIONS
+  # ----------------------------------------------------------------------------
+  doctor_exceptions:
+    description: "Exceptions to regular availability (vacations, blocked dates)"
+    primary_key: id
+    columns:
+      - name: id
+        type: uuid
+        nullable: false
+        generated: true
+
+      - name: doctor_id
+        type: uuid
+        nullable: false
+        references: doctors.id
+
+      - name: exception_date
+        type: date
+        nullable: false
+        format: "YYYY-MM-DD"
+        description: "Date when doctor is unavailable"
+
+      - name: start_time
+        type: time
+        nullable: true
+        description: "Optional partial-day block start"
+
+      - name: end_time
+        type: time
+        nullable: true
+        description: "Optional partial-day block end"
+
+      - name: exception_type
+        type: text
+        nullable: true
+        enum: [day_off, partial_day, holiday]
+
+      - name: reason
+        type: text
+        nullable: true
+        description: "Optional reason for exception"
+
+    indexes:
+      - name: exceptions_doctor_date_idx
+        columns: [doctor_id, exception_date]
+
+  # ----------------------------------------------------------------------------
+  # CALLS
+  # ----------------------------------------------------------------------------
+  calls:
+    description: "Call log with transcripts for audit and analytics"
+    primary_key: id
+    columns:
+      - name: id
+        type: uuid
+        nullable: false
+        generated: true
+
+      - name: caller_name
+        type: text
+        nullable: false
+        description: "Caller identifier (phone number initially, patient name if identified)"
+
+      - name: call_type
+        type: text
+        nullable: false
+        enum: [inbound, New Patient, Existing Patient, Emergency, Insurance Query, Follow-up]
+        description: "The voice agent saves inbound; the sample data uses the others"
+
+      - name: outcome
+        type: text
+        nullable: false
+        enum: [completed, Booked, Info Provided, Escalated]
+        description: "The voice agent saves completed; the sample data uses the others"
+
+      - name: duration
+        type: text
+        nullable: true
+        format: "M:SS"
+        description: "Call duration formatted as minutes:seconds"
+
+      - name: date_time
+        type: timestamp with time zone
+        nullable: false
+        description: "Call start timestamp"
+
+      - name: transcript
+        type: text
+        nullable: true
+        description: "Full conversation transcript"
+
+      - name: patient_id
+        type: uuid
+        nullable: true
+        references: patients.id
+        description: "Linked patient if identified during call"
+
+# ==============================================================================
+# COMMON QUERY PATTERNS
+# ==============================================================================
+
+query_patterns:
+
+  find_patient_by_phone:
+    description: "Look up patient by phone number"
+    table: patients
+    sql: |
+      SELECT * FROM patients
+      WHERE phone = :phone
+      OR phone = :phone_without_country_code
+    notes: "Search both +1XXXXXXXXXX and XXXXXXXXXX formats for flexibility"
+    python: |
+      result = supabase.table("patients").select("*").eq("phone", normalized_phone).execute()
+
+  get_upcoming_appointments:
+    description: "Get patient's scheduled appointments"
+    table: appointments
+    sql: |
+      SELECT * FROM appointments
+      WHERE patient_id = :patient_id
+      AND status = 'scheduled'
+      AND appointment_datetime >= now()
+      ORDER BY appointment_datetime ASC
+    python: |
+      result = supabase.table("appointments")\
+        .select("*")\
+        .eq("patient_id", patient_id)\
+        .eq("status", "scheduled")\
+        .gte("appointment_datetime", now_utc.isoformat())\
+        .order("appointment_datetime")\
+        .execute()
+
+  get_doctor_schedule:
+    description: "Get doctor's weekly availability for a specific day"
+    table: doctor_availability
+    sql: |
+      SELECT * FROM doctor_availability
+      WHERE doctor_id = :doctor_id
+      AND day_of_week = :day
+      AND is_active = true
+    python: |
+      db_day = (python_weekday + 1) % 7  # Convert to Sunday=0
+      result = supabase.table("doctor_availability")\
+        .select("*")\
+        .eq("doctor_id", doctor_id)\
+        .eq("day_of_week", db_day)\
+        .eq("is_active", True)\
+        .execute()
+
+  check_doctor_exception:
+    description: "Check if doctor has an exception for a date"
+    table: doctor_exceptions
+    sql: |
+      SELECT * FROM doctor_exceptions
+      WHERE doctor_id = :doctor_id
+      AND exception_date = :date
+    python: |
+      result = supabase.table("doctor_exceptions")\
+        .select("*")\
+        .eq("doctor_id", doctor_id)\
+        .eq("exception_date", date_str)\
+        .execute()
+
+  check_slot_conflict:
+    description: "Check if a time slot conflicts with existing appointments"
+    table: appointments
+    notes: |
+      A slot conflicts if: slot_start < existing_end AND slot_end > existing_start
+      Times must be compared in the same timezone (UTC)
+    python: |
+      # Fetch appointments for the day in UTC
+      day_start_utc = clinic_tz.localize(datetime.combine(date, time.min)).astimezone(pytz.utc)
+      day_end_utc = clinic_tz.localize(datetime.combine(date, time.max)).astimezone(pytz.utc)
+
+      appointments = supabase.table("appointments")\
+        .select("*")\
+        .eq("doctor_id", doctor_id)\
+        .eq("status", "scheduled")\
+        .gte("appointment_datetime", day_start_utc.isoformat())\
+        .lt("appointment_datetime", day_end_utc.isoformat())\
+        .execute()
+
+      # Check each slot against appointments
+      for appt in appointments.data:
+          appt_start = parse(appt['appointment_datetime'])
+          appt_end = appt_start + timedelta(minutes=appt['duration_minutes'])
+          if slot_start < appt_end and slot_end > appt_start:
+              is_conflict = True
+
+  get_active_doctors:
+    description: "Get all active doctors"
+    table: doctors
+    sql: |
+      SELECT * FROM doctors WHERE status = 'active'
+    python: |
+      result = supabase.table("doctors").select("*").eq("status", "active").execute()
+
+  book_appointment:
+    description: "Insert a new appointment"
+    table: appointments
+    python: |
+      data = {
+          "patient_id": patient_id,
+          "doctor_id": doctor_id,
+          "appointment_datetime": dt_utc.isoformat(),
+          "duration_minutes": 30,
+          "status": "scheduled",
+          "appointment_type": appt_type,
+          "notes": visit_reason
+      }
+      result = supabase.table("appointments").insert(data).execute()
+
+  cancel_appointment:
+    description: "Cancel an appointment by ID"
+    table: appointments
+    python: |
+      result = supabase.table("appointments")\
+        .update({"status": "cancelled"})\
+        .eq("id", appointment_id)\
+        .execute()
+
+# ==============================================================================
+# ENTITY RELATIONSHIPS DIAGRAM (ASCII)
+# ==============================================================================
+
+relationships_diagram: |
+  ┌─────────────┐
+  │  patients   │
+  │─────────────│
+  │ id (PK)     │──────┐
+  │ first_name  │      │
+  │ last_name   │      │
+  │ phone       │      │
+  └─────────────┘      │
+                       │
+  ┌─────────────┐      │    ┌─────────────────────┐
+  │   doctors   │      │    │    appointments     │
+  │─────────────│      │    │─────────────────────│
+  │ id (PK)     │──────┼───►│ id (PK)             │
+  │ first_name  │      │    │ patient_id (FK)     │◄──┘
+  │ last_name   │      │    │ doctor_id (FK)      │◄──┐
+  │ status      │      │    │ appointment_datetime│   │
+  └─────────────┘      │    │ status              │   │
+        │              │    │ appointment_type    │   │
+        │              │    └─────────────────────┘   │
+        │              │                              │
+        ▼              │                              │
+  ┌─────────────────┐  │                              │
+  │doctor_availability│ │                              │
+  │─────────────────│  │                              │
+  │ id (PK)         │  │                              │
+  │ doctor_id (FK)  │◄─┘                              │
+  │ day_of_week     │                                 │
+  │ start_time      │                                 │
+  │ end_time        │                                 │
+  └─────────────────┘                                 │
+        │                                             │
+        │                                             │
+  ┌─────────────────┐                                 │
+  │doctor_exceptions│                                 │
+  │─────────────────│                                 │
+  │ id (PK)         │                                 │
+  │ doctor_id (FK)  │◄────────────────────────────────┘
+  │ exception_date  │
+  └─────────────────┘
+
+  ┌─────────────┐
+  │    calls    │
+  │─────────────│
+  │ id (PK)     │
+  │ caller_name │
+  │ transcript  │
+  │ patient_id  │ (optional FK to patients)
+  └─────────────┘

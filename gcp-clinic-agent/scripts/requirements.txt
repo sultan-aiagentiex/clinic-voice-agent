@@ -1,0 +1,4 @@
+# Needed only to run the provisioning scripts, on top of ../requirements.txt
+-r ../requirements.txt
+google-cloud-discoveryengine
+google-cloud-storage
